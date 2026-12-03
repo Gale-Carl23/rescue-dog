@@ -107,6 +107,9 @@ class ReportPhoto(models.Model):
     class Meta:
         ordering = ["created_at"]
 
+    def __str__(self):
+        return f"Photo {self.pk} of report {self.report_id}"
+
 
 class ReportUpdate(models.Model):
     """Timeline entry: a note, a status change, or both. Also serves as the audit trail."""
@@ -121,6 +124,10 @@ class ReportUpdate(models.Model):
 
     class Meta:
         ordering = ["created_at"]
+
+    def __str__(self):
+        change = f"{self.status_from or '-'} -> {self.status_to}" if self.status_to else "note"
+        return f"{change} on report {self.report_id}"
 
 
 class Flag(models.Model):
@@ -140,3 +147,6 @@ class Flag(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["report", "user"], name="one_flag_per_user_per_report")]
+
+    def __str__(self):
+        return f"{self.get_reason_display()} flag on report {self.report_id}"

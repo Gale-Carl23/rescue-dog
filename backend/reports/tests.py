@@ -101,8 +101,8 @@ def test_public_user_serializer_hides_email(api, reporter, create_report):
 # ---------------------------------------------------------------- listing
 def test_list_filters_and_nearby(api, reporter, create_report):
     create_report(reporter, latitude="14.599512", longitude="120.984222", urgency="critical")  # Manila
-    create_report(reporter, latitude="14.676041", longitude="121.043700", urgency="low")       # QC ~10 km
-    create_report(reporter, latitude="10.315699", longitude="123.885437", urgency="high")      # Cebu ~570 km
+    create_report(reporter, latitude="14.676041", longitude="121.043700", urgency="low")  # QC ~10 km
+    create_report(reporter, latitude="10.315699", longitude="123.885437", urgency="high")  # Cebu ~570 km
 
     assert api.get(URL).data["count"] == 3
     assert api.get(URL, {"urgency": "critical,high"}).data["count"] == 2

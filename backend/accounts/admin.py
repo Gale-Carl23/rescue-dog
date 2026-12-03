@@ -15,7 +15,10 @@ class UserAdmin(BaseUserAdmin):
         (None, {"fields": ("email", "password")}),
         ("Profile", {"fields": ("first_name", "last_name", "phone", "organization")}),
         ("Rescuer", {"fields": ("role", "base_latitude", "base_longitude", "service_radius_km")}),
-        ("Status", {"fields": ("email_verified", "is_active", "is_staff", "is_superuser", "groups", "user_permissions")}),
+        (
+            "Status",
+            {"fields": ("email_verified", "is_active", "is_staff", "is_superuser", "groups", "user_permissions")},
+        ),
         ("Dates", {"fields": ("last_login", "date_joined")}),
     )
     add_fieldsets = ((None, {"classes": ("wide",), "fields": ("email", "password1", "password2")}),)

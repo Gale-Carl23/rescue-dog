@@ -1,0 +1,27 @@
+# Local PostgreSQL for development (optional: SQLite is used when DATABASE_URL is empty).
+#
+#   docker compose up -d db
+#   then in backend/.env:
+#   DATABASE_URL=postgres://rescuedog:rescuedog-dev-only@localhost:5432/rescuedog
+#
+# These credentials are for a local throwaway database only. Never reuse them in production.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rescuedog
+      POSTGRES_USER: rescuedog
+      POSTGRES_PASSWORD: rescuedog-dev-only
+    ports:
+      - "127.0.0.1:5432:5432" # only reachable from this machine
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rescuedog -d rescuedog"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

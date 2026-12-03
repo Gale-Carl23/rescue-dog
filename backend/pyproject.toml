@@ -1,0 +1,18 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["*/migrations/*", ".venv"]
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle errors, import sorting, bugbear, Django-specific and security (bandit) rules
+select = ["F", "E", "I", "B", "DJ", "S"]
+ignore = [
+    "DJ001", # CharField null — we never use null=True on text fields anyway
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests.py" = ["S101", "S105", "S106"]  # asserts and fake passwords are fine in tests
+"tests/*.py" = ["S101", "S105", "S106"]
+"conftest.py" = ["S101", "S105", "S106"]
+"**/management/commands/seed_demo.py" = ["S105", "S311"]  # dev-only demo password and random jitter
+"config/test_settings.py" = ["F403", "F405"]

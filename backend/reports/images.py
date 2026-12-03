@@ -51,7 +51,7 @@ def process_photo(upload) -> tuple[ContentFile, ContentFile]:
     except ValidationError:
         raise
     except (UnidentifiedImageError, Image.DecompressionBombError, Image.DecompressionBombWarning, OSError, SyntaxError):
-        raise ValidationError("That file is not a valid image.")
+        raise ValidationError("That file is not a valid image.") from None
 
     img = ImageOps.exif_transpose(img)  # apply camera rotation before metadata is dropped
     if img.mode not in ("RGB", "L"):

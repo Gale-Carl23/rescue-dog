@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib.auth import password_validation
+from django.contrib.auth.signals import user_logged_in
 from django.db import transaction
 from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
 from rest_framework import generics, permissions, serializers, status
@@ -73,10 +74,26 @@ class LoginView(TokenObtainPairView):
     serializer_class = EmailTokenObtainPairSerializer
     throttle_scope = "login"
 
+    def get_serializer_context(self):
+        # django-axes records failures and lockouts on the plain Django request, so hand
+        # authenticate() that object rather than DRF's wrapper.
+        context = super().get_serializer_context()
+        context["request"] = self.request._request
+        return context
+
     def post(self, request, *args, **kwargs):
-        response = super().post(request, *args, **kwargs)
-        if response.status_code == 200:
-            _set_refresh_cookie(response, response.data.pop("refresh"))
+        serializer = self.get_serializer(data=request.data)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except TokenError as e:
+            raise InvalidToken(e.args[0]) from e
+        # SimpleJWT doesn't send Django's login signal; send it so last_login is updated and
+        # django-axes clears this account's failed-attempt counter.
+        user_logged_in.send(sender=serializer.user.__class__, request=request._request, user=serializer.user)
+        data = dict(serializer.validated_data)
+        refresh = data.pop("refresh")
+        response = Response(data)
+        _set_refresh_cookie(response, refresh)
         return response
 
 
@@ -86,7 +103,13 @@ class RefreshView(APIView):
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
 
-    @extend_schema(request=None, responses={200: inline_serializer("AccessToken", {"access": serializers.CharField()}), 401: OpenApiResponse(description="No valid refresh cookie")})
+    @extend_schema(
+        request=None,
+        responses={
+            200: inline_serializer("AccessToken", {"access": serializers.CharField()}),
+            401: OpenApiResponse(description="No valid refresh cookie"),
+        },
+    )
     def post(self, request):
         raw = request.COOKIES.get(settings.REFRESH_COOKIE_NAME)
         if not raw:

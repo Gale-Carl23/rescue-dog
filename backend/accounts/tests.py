@@ -16,9 +16,14 @@ def _link_params(body: str) -> dict:
 
 def test_register_sends_verification_and_verify_works(api, django_capture_on_commit_callbacks):
     with django_capture_on_commit_callbacks(execute=True):
-        res = api.post("/api/v1/auth/register/", {
-            "email": "New.Person@Example.com", "password": "Str0ng-pass-123", "first_name": "Ana",
-        })
+        res = api.post(
+            "/api/v1/auth/register/",
+            {
+                "email": "New.Person@Example.com",
+                "password": "Str0ng-pass-123",
+                "first_name": "Ana",
+            },
+        )
     assert res.status_code == 201
     user = User.objects.get(email="new.person@example.com")  # stored lower-case
     assert not user.email_verified
@@ -68,8 +73,9 @@ def test_refresh_without_cookie_is_401(api):
 
 def test_me_cannot_escalate_role(api, reporter):
     api.force_authenticate(reporter)
-    res = api.patch("/api/v1/auth/me/", {"role": "rescuer", "is_staff": True, "email_verified": False,
-                                         "phone": "+639171234567"})
+    res = api.patch(
+        "/api/v1/auth/me/", {"role": "rescuer", "is_staff": True, "email_verified": False, "phone": "+639171234567"}
+    )
     assert res.status_code == 200
     reporter.refresh_from_db()
     assert reporter.role == "reporter" and not reporter.is_staff and reporter.email_verified

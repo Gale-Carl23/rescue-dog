@@ -38,8 +38,7 @@ def decode_uid(uidb64: str):
 
 def send_verification_email(user) -> None:
     link = (
-        f"{settings.FRONTEND_URL}/verify-email"
-        f"?uid={encode_uid(user)}&token={email_verification_token.make_token(user)}"
+        f"{settings.FRONTEND_URL}/verify-email?uid={encode_uid(user)}&token={email_verification_token.make_token(user)}"
     )
     send_mail(
         subject="Verify your Rescue Dog account",
@@ -55,8 +54,7 @@ def send_verification_email(user) -> None:
 
 def send_password_reset_email(user) -> None:
     link = (
-        f"{settings.FRONTEND_URL}/reset-password"
-        f"?uid={encode_uid(user)}&token={password_reset_token.make_token(user)}"
+        f"{settings.FRONTEND_URL}/reset-password?uid={encode_uid(user)}&token={password_reset_token.make_token(user)}"
     )
     send_mail(
         subject="Reset your Rescue Dog password",

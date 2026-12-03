@@ -11,7 +11,7 @@ from rest_framework.response import Response
 
 from .geo import bounding_box, haversine_km
 from .images import process_photo
-from .models import DogReport, Flag, ReportPhoto, ReportUpdate
+from .models import DogReport, ReportPhoto, ReportUpdate
 from .permissions import IsVerifiedEmail, IsVerifiedRescuer, ReportObjectPermission
 from .serializers import (
     DogReportDetailSerializer,
@@ -46,7 +46,7 @@ def _float_param(request, name: str, lo: float, hi: float):
     try:
         value = float(raw)
     except ValueError:
-        raise ValidationError({name: "Must be a number."})
+        raise ValidationError({name: "Must be a number."}) from None
     if not lo <= value <= hi:
         raise ValidationError({name: f"Must be between {lo} and {hi}."})
     return value
@@ -131,10 +131,8 @@ class ReportViewSet(viewsets.ModelViewSet):
             try:
                 min_lng, min_lat, max_lng, max_lat = (float(v) for v in bbox.split(","))
             except ValueError:
-                raise ValidationError({"bbox": "Use min_lng,min_lat,max_lng,max_lat."})
-            qs = qs.filter(
-                latitude__gte=min_lat, latitude__lte=max_lat, longitude__gte=min_lng, longitude__lte=max_lng
-            )
+                raise ValidationError({"bbox": "Use min_lng,min_lat,max_lng,max_lat."}) from None
+            qs = qs.filter(latitude__gte=min_lat, latitude__lte=max_lat, longitude__gte=min_lng, longitude__lte=max_lng)
         return qs
 
     # ------------------------------------------------------------------ CRUD
@@ -150,7 +148,7 @@ class ReportViewSet(viewsets.ModelViewSet):
         try:
             lat, lng = (float(v) for v in near.split(","))
         except ValueError:
-            raise ValidationError({"near": "Use lat,lng."})
+            raise ValidationError({"near": "Use lat,lng."}) from None
         if not (-90 <= lat <= 90 and -180 <= lng <= 180):
             raise ValidationError({"near": "Coordinates out of range."})
         radius = _float_param(request, "radius_km", 0.1, 200) or 25.0
@@ -222,7 +220,9 @@ class ReportViewSet(viewsets.ModelViewSet):
             ReportUpdate.objects.create(
                 report=report, author=user, status_from=S.OPEN, status_to=S.CLAIMED, note="Rescuer claimed this report."
             )
-        return Response(DogReportDetailSerializer(self.get_queryset().get(pk=pk), context=self.get_serializer_context()).data)
+        return Response(
+            DogReportDetailSerializer(self.get_queryset().get(pk=pk), context=self.get_serializer_context()).data
+        )
 
     @extend_schema(request=None, responses=DogReportDetailSerializer)
     @action(detail=True, methods=["post"])
@@ -241,10 +241,15 @@ class ReportViewSet(viewsets.ModelViewSet):
             report.claimed_at = None
             report.save(update_fields=["status", "claimed_by", "claimed_at", "updated_at"])
             ReportUpdate.objects.create(
-                report=report, author=user, status_from=previous, status_to=S.OPEN,
+                report=report,
+                author=user,
+                status_from=previous,
+                status_to=S.OPEN,
                 note=request.data.get("note", "")[:2000] or "Rescuer released this report.",
             )
-        return Response(DogReportDetailSerializer(self.get_queryset().get(pk=pk), context=self.get_serializer_context()).data)
+        return Response(
+            DogReportDetailSerializer(self.get_queryset().get(pk=pk), context=self.get_serializer_context()).data
+        )
 
     @extend_schema(request=StatusChangeSerializer, responses=DogReportDetailSerializer)
     @action(detail=True, methods=["post"], url_path="status")
@@ -271,10 +276,15 @@ class ReportViewSet(viewsets.ModelViewSet):
                 fields += ["claimed_by", "claimed_at"]
             report.save(update_fields=fields)
             ReportUpdate.objects.create(
-                report=report, author=request.user, status_from=previous, status_to=new_status,
+                report=report,
+                author=request.user,
+                status_from=previous,
+                status_to=new_status,
                 note=body.validated_data.get("note", ""),
             )
-        return Response(DogReportDetailSerializer(self.get_queryset().get(pk=pk), context=self.get_serializer_context()).data)
+        return Response(
+            DogReportDetailSerializer(self.get_queryset().get(pk=pk), context=self.get_serializer_context()).data
+        )
 
     @extend_schema(request=UpdateCreateSerializer, responses=ReportUpdateSerializer(many=True))
     @action(detail=True, methods=["get", "post"])
@@ -293,7 +303,9 @@ class ReportViewSet(viewsets.ModelViewSet):
             main, _thumb = process_photo(photo)
             update.photo.save(main.name, main, save=False)
         update.save()
-        return Response(ReportUpdateSerializer(update, context={"request": request}).data, status=status.HTTP_201_CREATED)
+        return Response(
+            ReportUpdateSerializer(update, context={"request": request}).data, status=status.HTTP_201_CREATED
+        )
 
     @extend_schema(request=PhotoUploadSerializer, responses=DogReportDetailSerializer)
     @action(detail=True, methods=["post"], url_path="photos")
@@ -328,7 +340,7 @@ class ReportViewSet(viewsets.ModelViewSet):
             with transaction.atomic():
                 body.save(report=report, user=request.user)
         except IntegrityError:
-            raise ValidationError("You've already flagged this report.")
+            raise ValidationError("You've already flagged this report.") from None
 
         open_flags = report.flags.filter(resolved=False).count()
         if open_flags >= settings.FLAG_AUTO_HIDE_THRESHOLD and not report.is_hidden:

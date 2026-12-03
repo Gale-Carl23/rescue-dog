@@ -73,9 +73,20 @@ class DogReportListSerializer(_ReportReadMixin, serializers.ModelSerializer):
     class Meta:
         model = DogReport
         fields = [
-            "id", "condition", "urgency", "status", "dog_size", "description",
-            "latitude", "longitude", "address_text", "landmark", "location_accuracy_m",
-            "thumbnail", "created_at", "updated_at",
+            "id",
+            "condition",
+            "urgency",
+            "status",
+            "dog_size",
+            "description",
+            "latitude",
+            "longitude",
+            "address_text",
+            "landmark",
+            "location_accuracy_m",
+            "thumbnail",
+            "created_at",
+            "updated_at",
         ]
 
     def get_thumbnail(self, obj) -> str | None:
@@ -96,10 +107,27 @@ class DogReportDetailSerializer(_ReportReadMixin, serializers.ModelSerializer):
     class Meta:
         model = DogReport
         fields = [
-            "id", "description", "condition", "urgency", "dog_size", "color_markings",
-            "latitude", "longitude", "location_accuracy_m", "address_text", "landmark",
-            "status", "reporter", "claimed_by", "claimed_at", "rescued_at",
-            "photos", "updates", "is_hidden", "created_at", "updated_at",
+            "id",
+            "description",
+            "condition",
+            "urgency",
+            "dog_size",
+            "color_markings",
+            "latitude",
+            "longitude",
+            "location_accuracy_m",
+            "address_text",
+            "landmark",
+            "status",
+            "reporter",
+            "claimed_by",
+            "claimed_at",
+            "rescued_at",
+            "photos",
+            "updates",
+            "is_hidden",
+            "created_at",
+            "updated_at",
         ]
 
     def to_representation(self, instance):
@@ -137,8 +165,17 @@ class DogReportWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = DogReport
         fields = [
-            "description", "condition", "urgency", "dog_size", "color_markings",
-            "latitude", "longitude", "location_accuracy_m", "address_text", "landmark", "photos",
+            "description",
+            "condition",
+            "urgency",
+            "dog_size",
+            "color_markings",
+            "latitude",
+            "longitude",
+            "location_accuracy_m",
+            "address_text",
+            "landmark",
+            "photos",
         ]
 
     def validate_description(self, value):

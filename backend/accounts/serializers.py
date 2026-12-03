@@ -11,9 +11,20 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = [
-            "id", "email", "first_name", "last_name", "phone", "role", "email_verified",
-            "is_verified_rescuer", "is_staff", "organization",
-            "base_latitude", "base_longitude", "service_radius_km", "date_joined",
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "phone",
+            "role",
+            "email_verified",
+            "is_verified_rescuer",
+            "is_staff",
+            "organization",
+            "base_latitude",
+            "base_longitude",
+            "service_radius_km",
+            "date_joined",
         ]
         read_only_fields = ["id", "email", "role", "email_verified", "is_staff", "date_joined"]
 
@@ -59,8 +70,9 @@ class RegisterSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        candidate = User(email=attrs["email"], first_name=attrs.get("first_name", ""),
-                         last_name=attrs.get("last_name", ""))
+        candidate = User(
+            email=attrs["email"], first_name=attrs.get("first_name", ""), last_name=attrs.get("last_name", "")
+        )
         password_validation.validate_password(attrs["password"], user=candidate)
         return attrs
 

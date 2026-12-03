@@ -32,8 +32,18 @@ class FlagInline(admin.TabularInline):
 
 @admin.register(DogReport)
 class DogReportAdmin(admin.ModelAdmin):
-    list_display = ["id", "condition", "urgency", "status", "reporter", "claimed_by", "flag_count",
-                    "is_hidden", "is_deleted", "created_at"]
+    list_display = [
+        "id",
+        "condition",
+        "urgency",
+        "status",
+        "reporter",
+        "claimed_by",
+        "flag_count",
+        "is_hidden",
+        "is_deleted",
+        "created_at",
+    ]
     list_filter = ["status", "urgency", "condition", "is_hidden", "is_deleted"]
     search_fields = ["description", "address_text", "landmark", "reporter__email", "claimed_by__email"]
     readonly_fields = ["id", "reporter", "created_at", "updated_at", "claimed_at", "rescued_at", "map_link"]
@@ -49,7 +59,8 @@ class DogReportAdmin(admin.ModelAdmin):
         return format_html(
             '<a href="https://www.openstreetmap.org/?mlat={0}&mlon={1}#map=18/{0}/{1}" target="_blank" rel="noopener">'
             "Open in OpenStreetMap</a>",
-            obj.latitude, obj.longitude,
+            obj.latitude,
+            obj.longitude,
         )
 
     @admin.action(description="Hide selected reports")

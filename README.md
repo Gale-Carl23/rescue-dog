@@ -2,7 +2,7 @@
 
 Report a dog that needs help (photos, a pin on the map, and a description) so that nearby rescuers can find it, claim it, and post updates until the dog is safe.
 
-- **Backend:** Django 6.1 + Django REST Framework, JWT auth (httpOnly refresh cookie), SQLite in development, PostgreSQL in production
+- **Backend:** Django 6.1 + Django REST Framework, JWT auth (httpOnly refresh cookie), SQLite or PostgreSQL in development, PostgreSQL in production
 - **Frontend:** React 19 + Vite + TypeScript, Tailwind CSS, Leaflet/OpenStreetMap, TanStack Query
 - Full design: [PLAN.md](PLAN.md)
 
@@ -32,6 +32,20 @@ npm run dev
 
 The Vite dev server forwards `/api` and `/media` to Django, so the browser sees a single origin (no CORS setup needed in development).
 
+### Optional: PostgreSQL instead of SQLite
+
+Production should always use PostgreSQL. To run it locally too (requires Docker Desktop):
+
+```powershell
+docker compose up -d db
+```
+
+Then set this in `backend/.env` and run `migrate` again:
+
+```
+DATABASE_URL=postgres://rescuedog:rescuedog-dev-only@localhost:5432/rescuedog
+```
+
 ### Demo accounts (created by `seed_demo`, development only)
 
 | Email | Role |
@@ -52,21 +66,45 @@ In development, emails (verification and password reset) are printed in the Djan
 | http://127.0.0.1:8000/api/docs/ | Interactive API docs (Swagger) |
 | http://127.0.0.1:8000/admin/ | Django admin: approve rescuers, moderate reports and flags |
 
-## Tests
+## Tests and API checks
 
 ```powershell
 cd backend
 .\.venv\Scripts\python -m pytest
 ```
 
-There are 33 tests covering auth (cookie refresh and rotation, logout blacklisting, email verification, password reset, throttling, no role escalation) and reports (photo checks and EXIF removal, location blurring, contact-detail privacy, claim conflicts and limits, the status workflow, permissions, flag auto-hide).
+There are 78 tests:
+- **Auth** (`accounts/tests.py`): cookie refresh and rotation, logout blacklisting, email verification, password reset, no role escalation.
+- **Reports** (`reports/tests.py`): photo checks and EXIF removal, location blurring, contact-detail privacy, claim conflicts and limits, the status workflow, flag auto-hide.
+- **Security** (`tests/test_security.py`): security headers, login lockout, rate limits, every protected endpoint refusing anonymous calls, forged tokens, clients trying to set protected fields, injection-style query strings, oversized or fake uploads, unsafe production settings.
+- **API contract** (`tests/test_api_contract.py`): the OpenAPI schema is valid, documents exactly the expected endpoints, has no PUT, and matches real responses.
+
+Other checks (CI runs all of them):
 
 ```powershell
-cd frontend
-npm run build
+.\.venv\Scripts\ruff check .
 ```
 
-`npm run build` type-checks and builds the frontend.
+```powershell
+.\.venv\Scripts\python manage.py spectacular --validate --fail-on-warn --file openapi.yaml
+```
+
+```powershell
+.\.venv\Scripts\pip-audit -r requirements.txt
+```
+
+In the frontend, `npm run build` type-checks and builds, and `npm audit --omit=dev` checks dependencies.
+
+### Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to `main` and on every pull request:
+
+| Job | Checks |
+|---|---|
+| API | ruff lint · migrations up to date · all tests **on PostgreSQL 17** · OpenAPI schema validation · `check --deploy` with production settings (any warning fails) · `pip-audit` |
+| Web | `npm ci` · type-check and build · `npm audit` |
+
+Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens weekly pull requests for outdated or vulnerable dependencies.
 
 ## How it works
 
@@ -74,23 +112,38 @@ npm run build
 
 **Report lifecycle:** `open → claimed → en_route → rescued → closed`, plus `not_found` (reopen or close), `duplicate`, and `closed`. Only one rescuer can claim a report: the database row is locked during the claim, and a second rescuer gets a 409. Each rescuer can have at most 5 active claims. Every change is written to the report's timeline.
 
-**Privacy and security highlights**
+**Privacy**
 - Photos are opened with Pillow, size-checked, and re-encoded as fresh JPEGs with random file names. This removes EXIF metadata (including the phone's GPS position) and neutralizes fake image files.
 - Guests and ordinary users see the location snapped to a grid of about 500 m, with no landmark or address. Verified rescuers, the reporter, and admins see the exact spot.
 - The reporter's phone and email are shown only to the rescuer who claimed the report, and to admins.
-- Report IDs are UUIDs. The access token is kept only in memory (15 minutes). The refresh token is an httpOnly cookie that rotates on every use, and old tokens are blacklisted.
+- API responses are sent with `Cache-Control: no-store`, so browsers and proxies never keep per-user data.
+
+**Accounts and login**
+- Passwords are hashed with Argon2.
+- The access token is kept only in memory (15 minutes). The refresh token is an httpOnly, SameSite cookie that rotates on every use, and old tokens are blacklisted.
+- 5 failed logins for the same email from the same IP lock that combination for 1 hour (django-axes). Admin logins are covered too.
 - Rate limits: login 5/min, registration 10/hour, new reports 10/hour, flags 30/hour.
-- Three flags from different users hide a report until a moderator reviews it.
-- With `DEBUG=False` the app turns on HSTS, SSL redirect, and secure cookies. Run `python manage.py check --deploy` before going live.
+
+**Browser protections**
+- A strict Content-Security-Policy on both the API and the built frontend: only the app's own scripts and styles, no inline scripts, and the pages can't be framed. The API docs page alone allows inline styles, because Swagger UI needs them.
+- Permissions-Policy, X-Frame-Options: DENY, nosniff, Referrer-Policy, and Cross-Origin-Opener-Policy headers.
+- The Swagger UI files are served locally, not from a CDN. In production only staff logged into the admin can open the API docs.
+
+**Production**
+- With `DEBUG=False` the app turns on HSTS, SSL redirect, secure cookies, and TLS to the database.
+- `python manage.py check --deploy` also warns about this project's own unsafe settings: the default `/admin/` path, SQLite in production, CORS open to every site, or a non-HTTPS frontend URL.
+- Set `TRUSTED_PROXY_COUNT` when running behind a load balancer, so rate limits and lockouts see the real client IP.
+- Reports can be flagged; three flags from different users hide a report until a moderator reviews it.
 
 ## Project layout
 
 ```
 backend/
-  config/        settings (all from env vars), urls, test_settings
-  accounts/      custom User (email login), auth API, rescuer applications
+  config/        settings (all from env vars), urls, security-header middleware, test_settings
+  accounts/      custom User (email login), auth API, rescuer applications, lockout response, deploy checks
   reports/       DogReport, ReportPhoto, ReportUpdate, Flag; images.py (safe uploads),
                  geo.py (nearby search), workflow.py (status rules), seed_demo command
+  tests/         cross-cutting security and API-contract tests
 frontend/src/
   api/           axios client (token refresh), React Query hooks, types
   lib/           auth context, labels/colours
@@ -108,4 +161,4 @@ frontend/src/
 | M3 Map + reporting UI | ✅ Done: map home with filters, report form, detail page, my reports |
 | M4 Rescuer flow | 🟡 Claim, status, and timeline done in the API and UI. **To do:** rescuer application page, profile page (home base and radius), "nearby" dashboard |
 | M5 Notifications + moderation | 🟡 Flagging and auto-hide done. **To do:** email alerts, in-app notifications, releasing stale claims after 24 hours |
-| M6 Hardening + deployment | 🟡 Throttles and secure settings done. **To do:** CSP header, django-axes, CI, Postgres and Cloudinary, deployment |
+| M6 Hardening + deployment | 🟡 PostgreSQL support, CSP and security headers, login lockout, Argon2, CI (tests on PostgreSQL, schema and dependency checks), and Dependabot are done. **To do:** cloud photo storage (Cloudinary or S3), 2FA for admins, deployment |
