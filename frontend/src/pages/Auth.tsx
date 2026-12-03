@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
-import { Button, ErrorNote, Field, inputClass } from "../components/ui";
+import { Button, ErrorNote, Field, LogoMark, Spinner, inputClass } from "../components/ui";
 import { useAuth } from "../lib/auth";
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-sm px-4 py-10">
-      <h1 className="mb-6 text-2xl font-bold">{title}</h1>
-      {children}
+    <div className="mx-auto w-full max-w-[25rem] px-4 py-10 sm:py-16">
+      <div className="rounded-2xl bg-card p-6 shadow-card sm:p-8">
+        <LogoMark className="mb-5 h-10 w-10" />
+        <h1 className="mb-6 text-[1.375rem] font-semibold">{title}</h1>
+        {children}
+      </div>
     </div>
   );
 }
@@ -46,18 +49,19 @@ export function LoginPage() {
         </Field>
         <ErrorNote>{error}</ErrorNote>
         <Button type="submit" disabled={busy} className="w-full">
+          {busy && <Spinner />}
           {busy ? "Logging in…" : "Log in"}
         </Button>
       </form>
-      <div className="mt-6 space-y-2 text-sm text-stone-600">
+      <div className="mt-6 space-y-2 text-sm text-ink-3">
         <p>
           New here?{" "}
-          <Link to="/register" className="font-semibold text-brand-700">
+          <Link to="/register" className="font-semibold text-brand-700 underline-offset-2 hover:underline">
             Create an account
           </Link>
         </p>
         <p>
-          <Link to="/forgot-password" className="font-semibold text-brand-700">
+          <Link to="/forgot-password" className="font-semibold text-brand-700 underline-offset-2 hover:underline">
             Forgot your password?
           </Link>
         </p>
@@ -88,9 +92,9 @@ export function RegisterPage() {
   if (done)
     return (
       <Card title="Check your email">
-        <p className="text-stone-700">
+        <p className="text-ink-2">
           We sent you a link to verify your email address. After you click it,{" "}
-          <Link to="/login" className="font-semibold text-brand-700">
+          <Link to="/login" className="font-semibold text-brand-700 underline-offset-2 hover:underline">
             log in
           </Link>{" "}
           to start reporting.
@@ -155,7 +159,7 @@ export function VerifyEmailPage() {
       {state === "ok" && (
         <p>
           Your email is verified.{" "}
-          <Link to={user ? "/report/new" : "/login"} className="font-semibold text-brand-700">
+          <Link to={user ? "/report/new" : "/login"} className="font-semibold text-brand-700 underline-offset-2 hover:underline">
             {user ? "Report a dog" : "Log in"}
           </Link>
         </p>
@@ -185,7 +189,7 @@ export function ForgotPasswordPage() {
   return (
     <Card title="Reset your password">
       {message ? (
-        <p className="text-stone-700">{message}</p>
+        <p className="text-ink-2">{message}</p>
       ) : (
         <form onSubmit={submit} className="space-y-4">
           <Field label="Email">
@@ -226,7 +230,7 @@ export function ResetPasswordPage() {
       {message ? (
         <p>
           {message}{" "}
-          <Link to="/login" className="font-semibold text-brand-700">
+          <Link to="/login" className="font-semibold text-brand-700 underline-offset-2 hover:underline">
             Log in
           </Link>
         </p>

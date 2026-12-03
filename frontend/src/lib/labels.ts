@@ -32,22 +32,15 @@ export const STATUS_LABEL: Record<ReportStatus, string> = {
 export const conditionLabel = (c: Condition) => CONDITIONS.find((x) => x.value === c)?.label ?? c;
 export const urgencyLabel = (u: Urgency) => URGENCIES.find((x) => x.value === u)?.label ?? u;
 
-export const URGENCY_STYLE: Record<Urgency, string> = {
-  critical: "bg-red-600 text-white",
-  high: "bg-orange-600 text-white",
-  medium: "bg-amber-500 text-stone-950",
-  low: "bg-stone-500 text-white",
-};
-
 export const STATUS_STYLE: Record<ReportStatus, string> = {
-  open: "bg-red-50 text-red-800 ring-red-200",
-  claimed: "bg-blue-50 text-blue-800 ring-blue-200",
-  en_route: "bg-blue-50 text-blue-800 ring-blue-200",
-  rescue_pending: "bg-amber-50 text-amber-900 ring-amber-300",
-  rescued: "bg-green-50 text-green-800 ring-green-200",
-  not_found: "bg-stone-100 text-stone-700 ring-stone-200",
-  duplicate: "bg-stone-100 text-stone-700 ring-stone-200",
-  closed: "bg-stone-100 text-stone-700 ring-stone-200",
+  open: "bg-critical/8 text-[#9b2219]",
+  claimed: "bg-brand-50 text-brand-700",
+  en_route: "bg-brand-50 text-brand-700",
+  rescue_pending: "bg-pending-50 text-pending",
+  rescued: "bg-safe-50 text-safe",
+  not_found: "bg-ink/5 text-ink-2",
+  duplicate: "bg-ink/5 text-ink-2",
+  closed: "bg-ink/5 text-ink-2",
 };
 
 export function timeAgo(iso: string): string {

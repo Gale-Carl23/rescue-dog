@@ -1,10 +1,21 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import { Navigate, useNavigate } from "react-router";
 import { errorMessage } from "../api/client";
 import { useCreateReport } from "../api/reports";
 import type { Condition, Urgency } from "../api/types";
-import { Button, ErrorNote, Field, inputClass, urgencyPin } from "../components/ui";
+import { ImagePlus, LocateFixed, MailWarning, MapPin, Send, X } from "lucide-react";
+import {
+  Button,
+  EmptyState,
+  ErrorNote,
+  Field,
+  PageHeader,
+  Spinner,
+  UrgencyDot,
+  inputClass,
+  urgencyPin,
+} from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { CONDITIONS, DEFAULT_VIEW, TILE_ATTRIBUTION, TILE_URL, URGENCIES } from "../lib/labels";
 
@@ -107,39 +118,39 @@ export default function NewReport() {
 
   if (!user.email_verified && !user.is_staff)
     return (
-      <div className="mx-auto max-w-lg p-6">
-        <h1 className="text-2xl font-bold">Verify your email first</h1>
-        <p className="mt-2 text-stone-700">
-          We sent a link to <b>{user.email}</b>. Verifying keeps fake reports off the map. Use “Resend link” at the
-          top if you can't find it.
-        </p>
+      <div className="mx-auto w-full max-w-md p-6">
+        <EmptyState icon={MailWarning} title="Verify your email first">
+          We sent a link to <b className="text-ink-2">{user.email}</b>. Verifying keeps fake reports off the map. Use
+          “Resend link” at the top if you can't find it.
+        </EmptyState>
       </div>
     );
 
   return (
-    <form onSubmit={submit} className="mx-auto w-full max-w-2xl space-y-8 px-4 py-6 pb-28">
-      <h1 className="text-2xl font-bold">Report a dog that needs help</h1>
+    <form onSubmit={submit} className="mx-auto w-full max-w-2xl space-y-5 px-4 py-6 pb-28">
+      <PageHeader
+        title="Report a dog that needs help"
+        description="Takes about a minute. Rescuers nearby see it on the map right away."
+      />
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">1. Photos</h2>
-        <p className="text-sm text-stone-600">Up to {MAX_PHOTOS}. Clear photos help rescuers recognise the dog.</p>
+      <Step n={1} title="Photos" hint={`Up to ${MAX_PHOTOS}. Clear photos help rescuers recognise the dog.`}>
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
           {previews.map((src, i) => (
             <div key={src} className="relative">
-              <img src={src} alt={`Photo ${i + 1}`} className="aspect-square w-full rounded-lg object-cover" />
+              <img src={src} alt={`Photo ${i + 1}`} className="photo aspect-square w-full rounded-lg object-cover" />
               <button
                 type="button"
                 onClick={() => setPhotos((cur) => cur.filter((_, j) => j !== i))}
-                className="absolute top-1 right-1 rounded-full bg-black/60 px-2 text-sm text-white"
+                className="absolute top-1.5 right-1.5 grid h-7 w-7 place-items-center rounded-full bg-ink/70 text-white backdrop-blur-sm hover:bg-ink"
                 aria-label={`Remove photo ${i + 1}`}
               >
-                ×
+                <X className="h-4 w-4" aria-hidden />
               </button>
             </div>
           ))}
           {photos.length < MAX_PHOTOS && (
-            <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-stone-300 text-sm text-stone-600 hover:border-brand-500">
-              <span className="text-2xl">📷</span>
+            <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong bg-inset text-sm font-medium text-ink-3 transition-colors hover:border-brand-500 hover:text-brand-700">
+              <ImagePlus className="h-6 w-6" aria-hidden />
               Add photo
               <input
                 name="photo-input"
@@ -155,17 +166,14 @@ export default function NewReport() {
             </label>
           )}
         </div>
-      </section>
+      </Step>
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">2. Where is the dog?</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="secondary" onClick={useMyLocation} disabled={locating}>
-            {locating ? "Getting location…" : "◎ Use my current location"}
-          </Button>
-          <span className="text-sm text-stone-600">or tap the map. Drag the pin to adjust.</span>
-        </div>
-        <div className="h-72 overflow-hidden rounded-xl ring-1 ring-stone-300">
+      <Step n={2} title="Where is the dog?" hint="Use your location, or tap the map. Drag the pin to adjust.">
+        <Button type="button" variant="secondary" onClick={useMyLocation} disabled={locating}>
+          {locating ? <Spinner /> : <LocateFixed aria-hidden className="text-brand-600" />}
+          {locating ? "Getting location…" : "Use my current location"}
+        </Button>
+        <div className="h-72 overflow-hidden rounded-lg ring-1 ring-line">
           <MapContainer center={DEFAULT_VIEW.center} zoom={DEFAULT_VIEW.zoom} className="h-full w-full">
             <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} />
             <PinPicker point={point} onPick={setPoint} />
@@ -173,7 +181,8 @@ export default function NewReport() {
           </MapContainer>
         </div>
         {point && (
-          <p className="text-xs text-stone-500">
+          <p className="flex items-center gap-1.5 text-xs text-ink-3 tabular-nums">
+            <MapPin className="h-3.5 w-3.5 text-brand-600" aria-hidden />
             {point.lat.toFixed(5)}, {point.lng.toFixed(5)}
             {point.accuracy !== undefined && ` · accurate to about ${point.accuracy} m`}
           </p>
@@ -184,10 +193,9 @@ export default function NewReport() {
         <Field label="Address (optional)">
           <input name="address_text" maxLength={300} className={inputClass} />
         </Field>
-      </section>
+      </Step>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold">3. About the dog</h2>
+      <Step n={3} title="About the dog">
         <fieldset>
           <legend className="mb-2 text-sm font-medium">Condition</legend>
           <div className="flex flex-wrap gap-2">
@@ -197,8 +205,10 @@ export default function NewReport() {
                 key={c.value}
                 aria-pressed={condition === c.value}
                 onClick={() => setCondition(c.value)}
-                className={`min-h-10 rounded-full px-3 text-sm ring-1 ring-inset ${
-                  condition === c.value ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"
+                className={`h-9 rounded-md px-3 text-sm font-medium transition-colors ${
+                  condition === c.value
+                    ? "bg-ink text-white"
+                    : "bg-card text-ink-2 ring-1 ring-line-strong ring-inset hover:text-ink"
                 }`}
               >
                 {c.label}
@@ -212,22 +222,22 @@ export default function NewReport() {
             {URGENCIES.map((u) => (
               <label
                 key={u.value}
-                className={`flex cursor-pointer items-start gap-3 rounded-lg p-3 ring-1 ring-inset ${
-                  urgency === u.value ? "bg-brand-50 ring-2 ring-brand-600" : "bg-white ring-stone-300"
+                className={`flex cursor-pointer items-start gap-3 rounded-lg p-3 transition-shadow ${
+                  urgency === u.value ? "bg-brand-50 ring-2 ring-brand-600" : "bg-card ring-1 ring-line-strong hover:ring-ink-4"
                 }`}
               >
                 <input
                   type="radio"
                   name="urgency-choice"
-                  className="mt-1"
+                  className="mt-1 accent-brand-600"
                   checked={urgency === u.value}
                   onChange={() => setUrgency(u.value)}
                 />
                 <span>
-                  <span className="flex items-center gap-2 font-semibold">
-                    <span className={`pin pin-${u.value} !h-3 !w-3 !border-0`} /> {u.label}
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <UrgencyDot urgency={u.value} className="h-2.5 w-2.5" /> {u.label}
                   </span>
-                  <span className="text-sm text-stone-600">{u.hint}</span>
+                  <span className="text-sm text-ink-3">{u.hint}</span>
                 </span>
               </label>
             ))}
@@ -249,13 +259,32 @@ export default function NewReport() {
         <Field label="Description" hint="What's wrong, how the dog behaves, how long it's been there.">
           <textarea name="description" required minLength={10} maxLength={2000} rows={4} className={inputClass} />
         </Field>
-      </section>
+      </Step>
 
       <ErrorNote>{error}</ErrorNote>
       <Button type="submit" disabled={create.isPending} className="w-full">
+        {create.isPending ? <Spinner /> : <Send aria-hidden />}
         {create.isPending ? "Posting…" : "Post report"}
       </Button>
     </form>
+  );
+}
+
+/** A numbered section of the intake form. */
+function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="rounded-xl bg-card p-4 shadow-card sm:p-5">
+      <div className="mb-4 flex gap-3">
+        <span className="grid h-7 w-7 flex-none place-items-center rounded-full bg-ink text-xs font-semibold text-white tabular-nums">
+          {n}
+        </span>
+        <div>
+          <h2 className="text-base leading-7 font-semibold">{title}</h2>
+          {hint && <p className="text-sm text-ink-3">{hint}</p>}
+        </div>
+      </div>
+      <div className="space-y-4">{children}</div>
+    </section>
   );
 }
 

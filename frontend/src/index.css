@@ -1,13 +1,54 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
+@import "@fontsource-variable/public-sans";
 
+/*
+ * Rescue Dog: a field-dispatch tool. Warm paper surfaces like a shelter intake card,
+ * charcoal ink, one calm action colour (scrub teal), and triage colours that are
+ * reserved for urgency only, so "danger" never looks like "click me".
+ */
 @theme {
-  --color-brand-50: #fff7ed;
-  --color-brand-100: #ffedd5;
-  --color-brand-500: #d97706;
-  --color-brand-600: #b45309;
-  --color-brand-700: #92400e;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Ink: text, from primary to muted */
+  --color-ink: #1f1b16;
+  --color-ink-2: #4f4940;
+  --color-ink-3: #7a7369;
+  --color-ink-4: #a39c91;
+
+  /* Surfaces: canvas, raised card, inset control */
+  --color-paper: #f6f4ef;
+  --color-card: #ffffff;
+  --color-inset: #fbfaf7;
+  --color-line: rgb(31 27 22 / 0.1);
+  --color-line-strong: rgb(31 27 22 / 0.18);
+
+  /* Action colour: scrub teal */
+  --color-brand-50: #eef9f7;
+  --color-brand-100: #d3f0eb;
+  --color-brand-200: #a6e0d7;
+  --color-brand-500: #13867a;
+  --color-brand-600: #0e6f66;
+  --color-brand-700: #0b5a53;
+  --color-brand-800: #0a4843;
+
+  /* Triage (urgency only) */
+  --color-critical: #c8291e;
+  --color-high: #df6410;
+  --color-medium: #c98e05;
+  --color-low: #78716c;
+
+  /* Outcome */
+  --color-safe: #2f7d4f;
+  --color-safe-50: #eef7f1;
+  --color-pending: #a16207;
+  --color-pending-50: #fdf6e3;
+
+  --font-sans: "Public Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+
+  --shadow-card: 0 0 0 1px rgb(31 27 22 / 0.07), 0 1px 2px -1px rgb(31 27 22 / 0.08), 0 2px 4px rgb(31 27 22 / 0.04);
+  --shadow-float: 0 0 0 1px rgb(31 27 22 / 0.08), 0 4px 12px -2px rgb(31 27 22 / 0.16);
+
+  --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 html,
@@ -17,24 +58,71 @@ body,
 }
 
 body {
-  @apply bg-stone-50 text-stone-900 antialiased;
+  @apply bg-paper text-ink antialiased;
+  font-feature-settings: "cv11", "ss01";
 }
 
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  letter-spacing: -0.015em;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+/* Photos get a hairline inner edge so light images don't bleed into the page. */
+.photo {
+  outline: 1px solid rgb(0 0 0 / 0.08);
+  outline-offset: -1px;
+}
+
+/* ------------------------------------------------------------------ Leaflet */
 .leaflet-container {
   font: inherit;
+  background: #e9e6df;
 }
 
-/* Urgency map pins (Leaflet divIcon) */
-.pin {
-  width: 22px;
-  height: 22px;
-  border-radius: 9999px;
-  border: 3px solid white;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
 }
-.pin-critical { background: #dc2626; }
-.pin-high { background: #ea580c; }
-.pin-medium { background: #d97706; }
-.pin-low { background: #57534e; }
-.pin-taken { opacity: 0.55; }
-.pin-new { background: #2563eb; }
+
+.leaflet-popup-content {
+  margin: 12px;
+}
+
+.leaflet-bar a {
+  color: var(--color-ink);
+}
+
+.leaflet-control-attribution {
+  font-size: 10px;
+}
+
+/* Map pins (Leaflet divIcon with inline SVG, see urgencyPin in components/ui.tsx) */
+.map-pin {
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.35));
+  transition: transform 160ms var(--ease-out-quint);
+  transform-origin: 50% 100%;
+}
+
+.map-pin:hover {
+  transform: scale(1.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
