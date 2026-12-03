@@ -49,6 +49,7 @@ class DogReport(models.Model):
         OPEN = "open", "Open"
         CLAIMED = "claimed", "Claimed"
         EN_ROUTE = "en_route", "Rescuer on the way"
+        RESCUE_PENDING = "rescue_pending", "Rescue reported, awaiting check"
         RESCUED = "rescued", "Rescued"
         NOT_FOUND = "not_found", "Not found"
         DUPLICATE = "duplicate", "Duplicate"
@@ -73,12 +74,16 @@ class DogReport(models.Model):
     address_text = models.CharField(max_length=300, blank=True)
     landmark = models.CharField(max_length=300, blank=True)
 
-    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN, db_index=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN, db_index=True)
     claimed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="claimed_reports"
     )
     claimed_at = models.DateTimeField(null=True, blank=True)
-    rescued_at = models.DateTimeField(null=True, blank=True)
+    rescued_at = models.DateTimeField(null=True, blank=True, help_text="When an admin confirmed the rescue.")
+    rescue_reported_at = models.DateTimeField(null=True, blank=True)
+    rescue_verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     is_hidden = models.BooleanField(default=False, help_text="Hidden by moderation or by flags.")
     is_deleted = models.BooleanField(default=False)
@@ -117,8 +122,8 @@ class ReportUpdate(models.Model):
     report = models.ForeignKey(DogReport, on_delete=models.CASCADE, related_name="updates")
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
     note = models.TextField(max_length=2000, blank=True)
-    status_from = models.CharField(max_length=12, choices=DogReport.Status.choices, blank=True)
-    status_to = models.CharField(max_length=12, choices=DogReport.Status.choices, blank=True)
+    status_from = models.CharField(max_length=20, choices=DogReport.Status.choices, blank=True)
+    status_to = models.CharField(max_length=20, choices=DogReport.Status.choices, blank=True)
     photo = models.ImageField(upload_to=update_photo_path, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

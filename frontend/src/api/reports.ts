@@ -33,6 +33,16 @@ export function useAssignedReports() {
   });
 }
 
+/** Admins: reports whose rescue photo is waiting to be checked. */
+export function useRescueReviews(enabled = true) {
+  return useQuery({
+    queryKey: ["reports", "rescue-reviews"],
+    queryFn: async () => (await api.get<Paginated<ReportDetail>>("/reports/rescue-reviews/")).data,
+    enabled,
+    refetchInterval: 60_000,
+  });
+}
+
 export function useReport(id: string | undefined) {
   return useQuery({
     queryKey: ["report", id],
@@ -74,6 +84,22 @@ export function useReportActions(id: string) {
     postUpdate: useMutation({
       mutationFn: async (form: FormData) => (await api.post(`/reports/${id}/updates/`, form)).data,
       onSuccess: () => done(),
+    }),
+    /** Rescuer: the dog is safe. Needs a photo; an admin checks it before the report leaves the map. */
+    reportRescue: useMutation({
+      mutationFn: async (form: FormData) =>
+        (await api.post<ReportDetail>(`/reports/${id}/report-rescue/`, form)).data,
+      onSuccess: done,
+    }),
+    confirmRescue: useMutation({
+      mutationFn: async (body: { note?: string } = {}) =>
+        (await api.post<ReportDetail>(`/reports/${id}/confirm-rescue/`, body)).data,
+      onSuccess: done,
+    }),
+    rejectRescue: useMutation({
+      mutationFn: async (body: { reason: string }) =>
+        (await api.post<ReportDetail>(`/reports/${id}/reject-rescue/`, body)).data,
+      onSuccess: done,
     }),
     flag: useMutation({
       mutationFn: async (body: { reason: string; details?: string }) =>

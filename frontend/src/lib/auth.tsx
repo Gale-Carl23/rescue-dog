@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, onAccessTokenChange, refreshAccessToken, setAccessToken } from "../api/client";
 import type { User } from "../api/types";
 
@@ -15,6 +16,19 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+
+  // API answers depend on who is asking (exact location, contact details, which buttons to show).
+  // Pages can fetch before the session is restored from the cookie, so whenever the signed-in
+  // user changes (restored, logged in, logged out), drop cached data and refetch as the new user.
+  const userId = user?.id ?? null;
+  const seenUser = useRef<number | null | undefined>(undefined);
+  useEffect(() => {
+    if (loading) return;
+    if (seenUser.current !== undefined && seenUser.current !== userId) queryClient.resetQueries();
+    else if (seenUser.current === undefined && userId !== null) queryClient.resetQueries();
+    seenUser.current = userId;
+  }, [userId, loading, queryClient]);
 
   const reloadUser = useCallback(async () => {
     const res = await api.get<User>("/auth/me/");

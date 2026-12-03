@@ -9,21 +9,25 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from . import rescue
 from .geo import bounding_box, haversine_km
 from .images import process_photo
 from .models import DogReport, ReportPhoto, ReportUpdate
 from .permissions import IsVerifiedEmail, IsVerifiedRescuer, ReportObjectPermission
 from .serializers import (
+    ConfirmRescueSerializer,
     DogReportDetailSerializer,
     DogReportListSerializer,
     DogReportWriteSerializer,
     FlagSerializer,
     PhotoUploadSerializer,
+    RejectRescueSerializer,
+    ReportRescueSerializer,
     ReportUpdateSerializer,
     StatusChangeSerializer,
     UpdateCreateSerializer,
 )
-from .workflow import ACTIVE_STATUSES, can_change_status
+from .workflow import ACTIVE_STATUSES, IN_PROGRESS_STATUSES, can_change_status
 
 S = DogReport.Status
 
@@ -81,8 +85,10 @@ class ReportViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action == "create":
             return [permissions.IsAuthenticated(), IsVerifiedEmail()]
-        if self.action in ("claim", "assigned"):
+        if self.action in ("claim", "assigned", "report_rescue"):
             return [permissions.IsAuthenticated(), IsVerifiedRescuer()]
+        if self.action in ("confirm_rescue", "reject_rescue", "rescue_reviews"):
+            return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
         if self.action in ("unclaim", "change_status", "add_photos", "flag", "mine"):
             return [permissions.IsAuthenticated()]
         if self.action == "updates" and self.request.method == "POST":
@@ -92,7 +98,9 @@ class ReportViewSet(viewsets.ModelViewSet):
         return [permissions.AllowAny()]
 
     def get_throttles(self):
-        self.throttle_scope = {"create": "report_create", "flag": "flag"}.get(self.action)
+        self.throttle_scope = {"create": "report_create", "flag": "flag", "report_rescue": "report_create"}.get(
+            self.action
+        )
         return super().get_throttles()
 
     def get_serializer_class(self):
@@ -267,9 +275,10 @@ class ReportViewSet(viewsets.ModelViewSet):
             previous = report.status
             report.status = new_status
             fields = ["status", "updated_at"]
-            if new_status == S.RESCUED:
+            if new_status == S.RESCUED:  # admins only (see workflow.MODERATOR_ONLY_TARGETS)
                 report.rescued_at = timezone.now()
-                fields.append("rescued_at")
+                report.rescue_verified_by = request.user
+                fields += ["rescued_at", "rescue_verified_by"]
             if new_status == S.OPEN:
                 report.claimed_by = None
                 report.claimed_at = None
@@ -358,6 +367,61 @@ class ReportViewSet(viewsets.ModelViewSet):
     def assigned(self, request):
         qs = self.get_queryset().filter(claimed_by=request.user)
         if request.query_params.get("active") in ("1", "true"):
-            qs = qs.filter(status__in=ACTIVE_STATUSES)
+            qs = qs.filter(status__in=IN_PROGRESS_STATUSES)
+        page = self.paginate_queryset(qs)
+        return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+    # ---------------------------------------------------------- rescue checks
+    def _detail(self, pk, code=status.HTTP_200_OK):
+        report = self.get_queryset().get(pk=pk)
+        return Response(DogReportDetailSerializer(report, context=self.get_serializer_context()).data, status=code)
+
+    @extend_schema(request=ReportRescueSerializer, responses=DogReportDetailSerializer)
+    @action(detail=True, methods=["post"], url_path="report-rescue")
+    def report_rescue(self, request, pk=None):
+        """The rescuer handling the report says the dog is safe, with a photo as proof.
+        The report waits as `rescue_pending` until an admin checks the photo."""
+        report = self.get_object()
+        if report.claimed_by_id != request.user.id:
+            raise PermissionDenied("Only the rescuer handling this report can report the rescue.")
+        body = ReportRescueSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        photo = process_photo(body.validated_data["photo"])
+        try:
+            rescue.report_rescue(pk, request.user, photo, body.validated_data.get("note", ""))
+        except rescue.RescueError as exc:
+            raise ValidationError(str(exc)) from None
+        return self._detail(pk)
+
+    @extend_schema(request=ConfirmRescueSerializer, responses=DogReportDetailSerializer)
+    @action(detail=True, methods=["post"], url_path="confirm-rescue")
+    def confirm_rescue(self, request, pk=None):
+        """Admin: the proof photo checks out. The report becomes `rescued` and leaves the map."""
+        self.get_object()
+        body = ConfirmRescueSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            rescue.confirm_rescue(pk, request.user, body.validated_data.get("note", ""))
+        except rescue.RescueError as exc:
+            raise ValidationError(str(exc)) from None
+        return self._detail(pk)
+
+    @extend_schema(request=RejectRescueSerializer, responses=DogReportDetailSerializer)
+    @action(detail=True, methods=["post"], url_path="reject-rescue")
+    def reject_rescue(self, request, pk=None):
+        """Admin: the proof isn't enough. The report goes back to the rescuer (`claimed`) with the reason."""
+        self.get_object()
+        body = RejectRescueSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            rescue.reject_rescue(pk, request.user, body.validated_data["reason"])
+        except rescue.RescueError as exc:
+            raise ValidationError(str(exc)) from None
+        return self._detail(pk)
+
+    @action(detail=False, methods=["get"], url_path="rescue-reviews")
+    def rescue_reviews(self, request):
+        """Admin: reports whose rescue is waiting for a photo check, oldest first."""
+        qs = self.get_queryset().filter(status=S.RESCUE_PENDING).order_by("rescue_reported_at")
         page = self.paginate_queryset(qs)
         return self.get_paginated_response(self.get_serializer(page, many=True).data)

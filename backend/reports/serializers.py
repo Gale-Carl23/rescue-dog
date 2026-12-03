@@ -1,11 +1,13 @@
 from django.conf import settings
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from accounts.serializers import ContactUserSerializer, PublicUserSerializer
 
 from .geo import snap
 from .models import DogReport, Flag, ReportPhoto, ReportUpdate
-from .workflow import ACTIVE_STATUSES
+from .rescue import latest_proof
+from .workflow import ACTIVE_STATUSES, can_report_rescue, can_review_rescue
 
 
 # ---------------------------------------------------------------------------
@@ -41,6 +43,17 @@ class ReportUpdateSerializer(serializers.ModelSerializer):
         model = ReportUpdate
         fields = ["id", "author", "note", "status_from", "status_to", "photo", "created_at"]
         read_only_fields = ["id", "author", "status_from", "status_to", "photo", "created_at"]
+
+
+class RescueProofSerializer(serializers.ModelSerializer):
+    """The photo and note a rescuer sent as proof of the rescue."""
+
+    author = PublicUserSerializer(read_only=True)
+
+    class Meta:
+        model = ReportUpdate
+        fields = ["id", "author", "note", "photo", "created_at"]
+        read_only_fields = fields
 
 
 class _ReportReadMixin:
@@ -103,6 +116,7 @@ class DogReportDetailSerializer(_ReportReadMixin, serializers.ModelSerializer):
     claimed_by = PublicUserSerializer(read_only=True)
     photos = ReportPhotoSerializer(many=True, read_only=True)
     updates = ReportUpdateSerializer(many=True, read_only=True)
+    rescue_proof = serializers.SerializerMethodField()
 
     class Meta:
         model = DogReport
@@ -123,12 +137,21 @@ class DogReportDetailSerializer(_ReportReadMixin, serializers.ModelSerializer):
             "claimed_by",
             "claimed_at",
             "rescued_at",
+            "rescue_reported_at",
+            "rescue_proof",
             "photos",
             "updates",
             "is_hidden",
             "created_at",
             "updated_at",
         ]
+
+    @extend_schema_field(RescueProofSerializer(allow_null=True))
+    def get_rescue_proof(self, obj):
+        if obj.status not in (DogReport.Status.RESCUE_PENDING, DogReport.Status.RESCUED, DogReport.Status.CLOSED):
+            return None
+        proof = latest_proof(obj)
+        return RescueProofSerializer(proof, context=self.context).data if proof else None
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -147,6 +170,8 @@ class DogReportDetailSerializer(_ReportReadMixin, serializers.ModelSerializer):
             "can_unclaim": authed and instance.status in ACTIVE_STATUSES and (is_handler or user.can_moderate),
             "can_post_update": authed and (is_owner or is_handler or user.can_moderate),
             "can_flag": authed and not is_owner,
+            "can_report_rescue": can_report_rescue(user, instance),
+            "can_review_rescue": can_review_rescue(user, instance),
         }
         return data
 
@@ -195,6 +220,19 @@ class DogReportWriteSerializer(serializers.ModelSerializer):
 class StatusChangeSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=DogReport.Status.choices)
     note = serializers.CharField(max_length=2000, required=False, allow_blank=True)
+
+
+class ReportRescueSerializer(serializers.Serializer):
+    photo = serializers.FileField(allow_empty_file=False, help_text="Photo of the dog, safe, as proof of the rescue.")
+    note = serializers.CharField(max_length=2000, required=False, allow_blank=True)
+
+
+class ConfirmRescueSerializer(serializers.Serializer):
+    note = serializers.CharField(max_length=2000, required=False, allow_blank=True)
+
+
+class RejectRescueSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=2000, help_text="Why the proof isn't enough. Shown to the rescuer.")
 
 
 class UpdateCreateSerializer(serializers.Serializer):

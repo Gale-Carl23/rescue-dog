@@ -10,6 +10,7 @@ import MapHome from "./pages/MapHome";
 import MyReports from "./pages/MyReports";
 import NewReport from "./pages/NewReport";
 import ReportDetailPage from "./pages/ReportDetail";
+import RescueReviews from "./pages/RescueReviews";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true } },
@@ -26,6 +27,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="report/new" element={<NewReport />} />
               <Route path="reports/:id" element={<ReportDetailPage />} />
               <Route path="my-reports" element={<MyReports />} />
+              <Route path="rescue-reviews" element={<RescueReviews />} />
               <Route path="login" element={<LoginPage />} />
               <Route path="register" element={<RegisterPage />} />
               <Route path="verify-email" element={<VerifyEmailPage />} />

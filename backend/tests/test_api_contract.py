@@ -36,6 +36,10 @@ EXPECTED_PATHS = {
     "/api/v1/reports/{id}/updates/": {"get", "post"},
     "/api/v1/reports/{id}/photos/": {"post"},
     "/api/v1/reports/{id}/flag/": {"post"},
+    "/api/v1/reports/{id}/report-rescue/": {"post"},
+    "/api/v1/reports/{id}/confirm-rescue/": {"post"},
+    "/api/v1/reports/{id}/reject-rescue/": {"post"},
+    "/api/v1/reports/rescue-reviews/": {"get"},
     "/api/v1/reports/mine/": {"get"},
     "/api/v1/reports/assigned/": {"get"},
 }

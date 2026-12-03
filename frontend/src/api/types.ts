@@ -13,6 +13,7 @@ export type ReportStatus =
   | "open"
   | "claimed"
   | "en_route"
+  | "rescue_pending"
   | "rescued"
   | "not_found"
   | "duplicate"
@@ -86,6 +87,14 @@ export interface ReportUpdate {
   created_at: string;
 }
 
+export interface RescueProof {
+  id: number;
+  author: PublicUser | null;
+  note: string;
+  photo: string;
+  created_at: string;
+}
+
 export interface ReportDetail extends ReportLocation {
   id: string;
   description: string;
@@ -99,6 +108,8 @@ export interface ReportDetail extends ReportLocation {
   claimed_by: PublicUser | null;
   claimed_at: string | null;
   rescued_at: string | null;
+  rescue_reported_at: string | null;
+  rescue_proof: RescueProof | null;
   photos: ReportPhoto[];
   updates: ReportUpdate[];
   is_hidden: boolean;
@@ -112,6 +123,8 @@ export interface ReportDetail extends ReportLocation {
     can_unclaim: boolean;
     can_post_update: boolean;
     can_flag: boolean;
+    can_report_rescue: boolean;
+    can_review_rescue: boolean;
   };
 }
 

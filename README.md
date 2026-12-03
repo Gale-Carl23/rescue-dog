@@ -73,9 +73,9 @@ cd backend
 .\.venv\Scripts\python -m pytest
 ```
 
-There are 78 tests:
+There are 90 tests:
 - **Auth** (`accounts/tests.py`): cookie refresh and rotation, logout blacklisting, email verification, password reset, no role escalation.
-- **Reports** (`reports/tests.py`): photo checks and EXIF removal, location blurring, contact-detail privacy, claim conflicts and limits, the status workflow, flag auto-hide.
+- **Reports** (`reports/tests.py`): photo checks and EXIF removal, location blurring, contact-detail privacy, claim conflicts and limits, the status workflow, rescue proof and admin checks, flag auto-hide.
 - **Security** (`tests/test_security.py`): security headers, login lockout, rate limits, every protected endpoint refusing anonymous calls, forged tokens, clients trying to set protected fields, injection-style query strings, oversized or fake uploads, unsafe production settings.
 - **API contract** (`tests/test_api_contract.py`): the OpenAPI schema is valid, documents exactly the expected endpoints, has no PUT, and matches real responses.
 
@@ -110,7 +110,13 @@ Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens weekly pul
 
 **Roles:** anyone can browse the map. Signed-in users with a verified email can post reports. **Rescuers** are approved by an admin: the user applies through `POST /api/v1/auth/rescuer-applications/`, and an admin uses the **Approve** action in Django admin.
 
-**Report lifecycle:** `open → claimed → en_route → rescued → closed`, plus `not_found` (reopen or close), `duplicate`, and `closed`. Only one rescuer can claim a report: the database row is locked during the claim, and a second rescuer gets a 409. Each rescuer can have at most 5 active claims. Every change is written to the report's timeline.
+**Report lifecycle:** `open → claimed → en_route → rescue_pending → rescued → closed`, plus `not_found` (reopen or close), `duplicate`, and `closed`. Only one rescuer can claim a report: the database row is locked during the claim, and a second rescuer gets a 409. Each rescuer can have at most 5 active claims. Every change is written to the report's timeline.
+
+**Checked rescues:** a rescuer can't simply mark a dog rescued. They press **Dog rescued: send proof photo** and upload a photo of the dog safe with them (`POST /reports/{id}/report-rescue/`). The report becomes "Rescued, awaiting check" and stays on the map. Admins see it under **Rescues to check** in the app (or in Django admin) next to the original photo, then either:
+- **confirm** it (`confirm-rescue/`): the report becomes `rescued` and leaves the map, or
+- **send it back** with a reason (`reject-rescue/`): the report returns to the rescuer as `claimed`, and they can send a better photo.
+
+The map shows only `open`, `claimed`, `en_route` and `rescue_pending` reports.
 
 **Privacy**
 - Photos are opened with Pillow, size-checked, and re-encoded as fresh JPEGs with random file names. This removes EXIF metadata (including the phone's GPS position) and neutralizes fake image files.

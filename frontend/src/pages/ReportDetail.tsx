@@ -8,17 +8,14 @@ import { Button, ErrorNote, StatusBadge, UrgencyBadge, inputClass, urgencyPin } 
 import { useAuth } from "../lib/auth";
 import { STATUS_LABEL, TILE_ATTRIBUTION, TILE_URL, conditionLabel, timeAgo } from "../lib/labels";
 
-/** Next steps the rescuer handling the report can take from each status. */
+/** Next steps the rescuer handling the report can take from each status.
+ * "Dog rescued" isn't here: the rescuer sends a photo (RescueReportForm) and an admin confirms it. */
 const HANDLER_MOVES: Partial<Record<ReportStatus, { to: ReportStatus; label: string; variant?: "secondary" | "danger" }[]>> = {
   claimed: [
     { to: "en_route", label: "I'm on my way" },
-    { to: "rescued", label: "Dog rescued" },
     { to: "not_found", label: "Couldn't find the dog", variant: "secondary" },
   ],
-  en_route: [
-    { to: "rescued", label: "Dog rescued" },
-    { to: "not_found", label: "Couldn't find the dog", variant: "secondary" },
-  ],
+  en_route: [{ to: "not_found", label: "Couldn't find the dog", variant: "secondary" }],
   rescued: [{ to: "closed", label: "Close report", variant: "secondary" }],
   not_found: [
     { to: "open", label: "Reopen for other rescuers" },
@@ -66,7 +63,7 @@ function ReportView({ report }: { report: ReportDetail }) {
   const busy = actions.claim.isPending || actions.unclaim.isPending || actions.setStatus.isPending;
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-6 pb-28 lg:grid-cols-[1fr_22rem]">
+    <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-6 px-4 py-6 pb-28 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="space-y-5">
         {report.photos.length > 0 && (
           <div className="space-y-2">
@@ -203,7 +200,10 @@ function ReportView({ report }: { report: ReportDetail }) {
           </p>
         )}
 
+        <RescueStatusPanel report={report} />
+
         <div className="space-y-2">
+          {p.can_report_rescue && <RescueReportForm reportId={report.id} />}
           {p.can_claim && (
             <Button className="w-full" disabled={busy} onClick={() => run(() => actions.claim.mutateAsync())}>
               I'll rescue this dog
@@ -257,6 +257,180 @@ function ReportView({ report }: { report: ReportDetail }) {
   );
 }
 
+/** Rescuer: "the dog is safe", with a photo. The report waits for an admin to check it. */
+function RescueReportForm({ reportId }: { reportId: string }) {
+  const { reportRescue } = useReportActions(reportId);
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<string>();
+  const [error, setError] = useState("");
+
+  if (!open)
+    return (
+      <Button className="w-full" onClick={() => setOpen(true)}>
+        Dog rescued: send proof photo
+      </Button>
+    );
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    if (!(form.get("photo") as File | null)?.size) {
+      setError("Add a photo of the dog, safe with you. An admin checks it before the report leaves the map.");
+      return;
+    }
+    setError("");
+    try {
+      await reportRescue.mutateAsync(form);
+      setOpen(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-3 rounded-xl bg-green-50 p-4 ring-1 ring-green-200">
+      <p className="font-semibold text-green-900">Report the rescue</p>
+      <p className="text-sm text-green-900">
+        Add a photo of the dog safe with you (in your car, at the shelter or the vet). An admin checks it, then the dog is
+        marked rescued and taken off the map.
+      </p>
+      <label className="block text-sm font-medium">
+        Proof photo
+        <input
+          name="photo"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          capture="environment"
+          required
+          className="mt-1 block w-full text-sm"
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            setPreview(file ? URL.createObjectURL(file) : undefined);
+          }}
+        />
+      </label>
+      {preview && <img src={preview} alt="Selected proof photo" className="max-h-48 rounded-lg" />}
+      <textarea
+        name="note"
+        rows={2}
+        maxLength={2000}
+        placeholder="Where is the dog now? (optional)"
+        className={inputClass}
+      />
+      <div className="flex gap-2">
+        <Button type="submit" disabled={reportRescue.isPending}>
+          {reportRescue.isPending ? "Sending…" : "Send for checking"}
+        </Button>
+        <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+      <ErrorNote>{error}</ErrorNote>
+    </form>
+  );
+}
+
+/** Shows the rescue proof while it waits for an admin (with Confirm/Reject for admins), and after it's confirmed. */
+function RescueStatusPanel({ report }: { report: ReportDetail }) {
+  const { confirmRescue, rejectRescue } = useReportActions(report.id);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const proof = report.rescue_proof;
+
+  if (report.status === "rescued" || (report.status === "closed" && report.rescued_at)) {
+    return (
+      <div className="rounded-xl bg-green-50 p-4 text-sm ring-1 ring-green-200">
+        <p className="font-semibold text-green-900">🎉 Rescued</p>
+        <p className="text-green-900">
+          An admin checked the rescuer's photo{report.rescued_at && ` ${timeAgo(report.rescued_at)}`}. This report is
+          no longer shown on the map.
+        </p>
+        {proof && <img src={proof.photo} alt="Rescue proof photo" className="mt-2 max-h-56 w-full rounded-lg object-cover" />}
+      </div>
+    );
+  }
+  if (report.status !== "rescue_pending") return null;
+
+  const busy = confirmRescue.isPending || rejectRescue.isPending;
+  const run = async (fn: () => Promise<unknown>) => {
+    setError("");
+    try {
+      await fn();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-xl bg-amber-50 p-4 text-sm ring-1 ring-amber-300">
+      <div>
+        <p className="font-semibold text-amber-950">Rescue reported, waiting for an admin to check</p>
+        {proof && (
+          <p className="text-amber-900">
+            {proof.author?.display_name ?? "The rescuer"} sent this photo {timeAgo(proof.created_at)}.
+          </p>
+        )}
+      </div>
+      {proof && (
+        <a href={proof.photo} target="_blank" rel="noopener noreferrer">
+          <img src={proof.photo} alt="Rescue proof photo" className="max-h-64 w-full rounded-lg bg-white object-contain" />
+        </a>
+      )}
+      {proof?.note && <p className="whitespace-pre-line text-stone-800">“{proof.note}”</p>}
+
+      {report.permissions.can_review_rescue && (
+        <div className="space-y-2 border-t border-amber-200 pt-3">
+          {!rejecting ? (
+            <>
+              <Button className="w-full" disabled={busy} onClick={() => run(() => confirmRescue.mutateAsync({}))}>
+                ✓ Photo checks out: mark rescued
+              </Button>
+              <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setRejecting(true)}>
+                Not enough proof…
+              </Button>
+            </>
+          ) : (
+            <form
+              className="space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                run(async () => {
+                  await rejectRescue.mutateAsync({ reason });
+                  setRejecting(false);
+                  setReason("");
+                });
+              }}
+            >
+              <label className="block font-medium">
+                Tell the rescuer what's wrong
+                <textarea
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  rows={2}
+                  maxLength={2000}
+                  required
+                  placeholder="e.g. The photo is too dark, please send a clearer one."
+                  className={`mt-1 ${inputClass}`}
+                />
+              </label>
+              <div className="flex gap-2">
+                <Button type="submit" variant="danger" disabled={busy || !reason.trim()}>
+                  Send back to rescuer
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => setRejecting(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+      <ErrorNote>{error}</ErrorNote>
+    </div>
+  );
+}
+
 function UpdateForm({ reportId }: { reportId: string }) {
   const { postUpdate } = useReportActions(reportId);
   const [error, setError] = useState("");
@@ -279,7 +453,7 @@ function UpdateForm({ reportId }: { reportId: string }) {
     <form onSubmit={submit} className="mt-4 space-y-2 rounded-xl bg-white p-3 ring-1 ring-stone-200">
       <textarea name="note" rows={2} maxLength={2000} placeholder="Add an update…" className={inputClass} />
       <div className="flex items-center justify-between gap-2">
-        <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" className="text-sm" />
+        <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" className="min-w-0 flex-1 text-sm" />
         <Button type="submit" disabled={postUpdate.isPending}>
           Post
         </Button>

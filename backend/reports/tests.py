@@ -155,15 +155,30 @@ def test_unclaim_returns_to_open(api, reporter, rescuer, make_user, create_repor
 
 
 # ---------------------------------------------------------------- status workflow
-def test_full_rescue_flow(api, reporter, rescuer, create_report):
-    report = create_report(reporter)
-    rid = report["id"]
+def test_full_rescue_flow(api, reporter, rescuer, moderator, create_report, jpeg):
+    rid = create_report(reporter)["id"]
     api.force_authenticate(rescuer)
     api.post(f"{URL}{rid}/claim/")
     assert api.post(f"{URL}{rid}/status/", {"status": "en_route"}).data["status"] == "en_route"
-    res = api.post(f"{URL}{rid}/status/", {"status": "rescued", "note": "Safe at the clinic."})
+
+    # The rescuer reports the rescue with a photo; it waits for an admin.
+    res = api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg(), "note": "Safe at the clinic."}, format="multipart")
+    assert res.status_code == 200, res.data
+    assert res.data["status"] == "rescue_pending" and res.data["rescued_at"] is None
+    assert res.data["rescue_proof"]["photo"] and res.data["rescue_proof"]["note"] == "Safe at the clinic."
+    assert not res.data["permissions"]["can_report_rescue"]
+
+    # The admin checks the photo and confirms.
+    api.force_authenticate(moderator)
+    detail = api.get(f"{URL}{rid}/").data
+    assert detail["permissions"]["can_review_rescue"]
+    res = api.post(f"{URL}{rid}/confirm-rescue/", {})
+    assert res.status_code == 200, res.data
     assert res.data["status"] == "rescued" and res.data["rescued_at"]
-    assert [u["status_to"] for u in res.data["updates"]] == ["open", "claimed", "en_route", "rescued"]
+    assert [u["status_to"] for u in res.data["updates"]] == ["open", "claimed", "en_route", "rescue_pending", "rescued"]
+    assert DogReport.objects.get(pk=rid).rescue_verified_by == moderator
+
+    api.force_authenticate(rescuer)
     assert api.post(f"{URL}{rid}/status/", {"status": "closed"}).data["status"] == "closed"
 
 
@@ -173,10 +188,126 @@ def test_invalid_transitions_and_strangers_blocked(api, reporter, rescuer, make_
     # can't jump from open to rescued without claiming
     assert api.post(f"{URL}{rid}/status/", {"status": "rescued"}).status_code == 403
     api.post(f"{URL}{rid}/claim/")
+    # the handling rescuer can't mark it rescued either: they must send proof for an admin to check
+    res = api.post(f"{URL}{rid}/status/", {"status": "rescued"})
+    assert res.status_code == 403 and "photo" in res.data["detail"]
+    # rescue_pending is only reachable through report-rescue
+    assert api.post(f"{URL}{rid}/status/", {"status": "rescue_pending"}).status_code == 403
     api.force_authenticate(make_user(role="rescuer"))
     assert api.post(f"{URL}{rid}/status/", {"status": "rescued"}).status_code == 403
     api.force_authenticate(reporter)
     assert api.post(f"{URL}{rid}/status/", {"status": "rescued"}).status_code == 403
+
+
+# ---------------------------------------------------------------- rescue checks
+def _claimed(api, reporter, rescuer, create_report):
+    rid = create_report(reporter)["id"]
+    api.force_authenticate(rescuer)
+    api.post(f"{URL}{rid}/claim/")
+    return rid
+
+
+def test_report_rescue_needs_a_valid_photo(api, reporter, rescuer, create_report):
+    rid = _claimed(api, reporter, rescuer, create_report)
+    assert api.post(f"{URL}{rid}/report-rescue/", {"note": "Got him"}, format="multipart").status_code == 400
+    fake = SimpleUploadedFile("dog.jpg", b"not an image", content_type="image/jpeg")
+    assert api.post(f"{URL}{rid}/report-rescue/", {"photo": fake}, format="multipart").status_code == 400
+    assert DogReport.objects.get(pk=rid).status == "claimed"
+
+
+def test_only_the_handling_rescuer_can_report_rescue(api, reporter, rescuer, make_user, create_report, jpeg):
+    rid = create_report(reporter)["id"]
+    api.force_authenticate(rescuer)
+    # not claimed yet
+    assert api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg()}, format="multipart").status_code == 403
+    api.post(f"{URL}{rid}/claim/")
+    for other in (make_user(role="rescuer"), reporter):
+        api.force_authenticate(other)
+        assert api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg()}, format="multipart").status_code == 403
+    assert DogReport.objects.get(pk=rid).status == "claimed"
+
+
+def test_pending_rescue_cannot_be_reported_twice_or_released(api, reporter, rescuer, create_report, jpeg):
+    rid = _claimed(api, reporter, rescuer, create_report)
+    assert api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg()}, format="multipart").status_code == 200
+    assert api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg()}, format="multipart").status_code == 400
+    assert api.post(f"{URL}{rid}/unclaim/").status_code == 400
+    # still in the rescuer's list while it waits
+    assert [r["id"] for r in api.get(f"{URL}assigned/?active=1").data["results"]] == [rid]
+
+
+def test_only_admins_confirm_or_reject(api, reporter, rescuer, create_report, jpeg):
+    rid = _claimed(api, reporter, rescuer, create_report)
+    api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg()}, format="multipart")
+    for user in (rescuer, reporter):
+        api.force_authenticate(user)
+        assert api.post(f"{URL}{rid}/confirm-rescue/", {}).status_code == 403
+        assert api.post(f"{URL}{rid}/reject-rescue/", {"reason": "x"}).status_code == 403
+        assert api.get(f"{URL}rescue-reviews/").status_code == 403
+    assert DogReport.objects.get(pk=rid).status == "rescue_pending"
+
+
+def test_admin_rejects_proof_and_rescuer_tries_again(api, reporter, rescuer, moderator, create_report, jpeg):
+    rid = _claimed(api, reporter, rescuer, create_report)
+    api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg()}, format="multipart")
+
+    api.force_authenticate(moderator)
+    assert api.post(f"{URL}{rid}/reject-rescue/", {"reason": ""}).status_code == 400
+    res = api.post(f"{URL}{rid}/reject-rescue/", {"reason": "Photo is too dark."})
+    assert res.status_code == 200
+    assert res.data["status"] == "claimed" and res.data["claimed_by"]["id"] == rescuer.id
+    assert res.data["updates"][-1]["note"] == "Rescue proof not accepted: Photo is too dark."
+    # nothing left to confirm
+    assert api.post(f"{URL}{rid}/confirm-rescue/", {}).status_code == 400
+
+    api.force_authenticate(rescuer)
+    res = api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg()}, format="multipart")
+    assert res.data["status"] == "rescue_pending"
+
+
+def test_review_queue_lists_only_pending_rescues(api, reporter, rescuer, moderator, create_report, jpeg):
+    pending = _claimed(api, reporter, rescuer, create_report)
+    api.post(f"{URL}{pending}/report-rescue/", {"photo": jpeg()}, format="multipart")
+    _claimed(api, reporter, rescuer, create_report)  # claimed, no proof yet
+
+    api.force_authenticate(moderator)
+    res = api.get(f"{URL}rescue-reviews/")
+    assert res.status_code == 200
+    assert [r["id"] for r in res.data["results"]] == [pending]
+    assert res.data["results"][0]["rescue_proof"]["photo"]
+
+
+def test_confirmed_rescue_leaves_the_map(api, reporter, rescuer, moderator, create_report, jpeg):
+    rid = _claimed(api, reporter, rescuer, create_report)
+    map_filter = f"{URL}?status=open,claimed,en_route,rescue_pending"
+    api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg()}, format="multipart")
+    api.force_authenticate(None)
+    assert rid in [r["id"] for r in api.get(map_filter).data["results"]]  # still shown while it's checked
+
+    api.force_authenticate(moderator)
+    api.post(f"{URL}{rid}/confirm-rescue/", {})
+    api.force_authenticate(None)
+    assert rid not in [r["id"] for r in api.get(map_filter).data["results"]]
+
+
+def test_admin_actions_confirm_and_reject(admin_client, reporter, rescuer, moderator, api, create_report, jpeg):
+    from reports.admin import ADMIN_REJECT_REASON
+
+    first = _claimed(api, reporter, rescuer, create_report)
+    second = _claimed(api, reporter, rescuer, create_report)
+    for rid in (first, second):
+        api.post(f"{URL}{rid}/report-rescue/", {"photo": jpeg()}, format="multipart")
+
+    changelist = "/admin/reports/dogreport/"
+    page = admin_client.get(f"{changelist}{first}/change/")
+    assert b'alt="Rescue proof"' in page.content  # the proof image itself, not just the label
+
+    admin_client.post(changelist, {"action": "confirm_rescue", "_selected_action": [first]})
+    admin_client.post(changelist, {"action": "reject_rescue", "_selected_action": [second]})
+    assert DogReport.objects.get(pk=first).status == "rescued"
+    second_report = DogReport.objects.get(pk=second)
+    assert second_report.status == "claimed"
+    assert second_report.updates.last().note.endswith(ADMIN_REJECT_REASON)
 
 
 def test_reporter_can_close_own_open_report(api, reporter, create_report):

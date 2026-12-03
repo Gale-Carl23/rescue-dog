@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 import { api, errorMessage } from "../api/client";
+import { useRescueReviews } from "../api/reports";
 import { useAuth } from "../lib/auth";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -12,7 +13,7 @@ export default function Layout() {
 
   return (
     <div className="flex min-h-full flex-col">
-      <header className="sticky top-0 z-[1000] border-b border-stone-200 bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-[1100] border-b border-stone-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2">
           <Link to="/" className="mr-2 flex items-center gap-2 text-lg font-bold text-brand-700">
             <span aria-hidden>🐕</span> Rescue Dog
@@ -26,6 +27,7 @@ export default function Layout() {
                 {user.is_verified_rescuer ? "My rescues" : "My reports"}
               </NavLink>
             )}
+            {user?.is_staff && <ReviewsLink />}
           </nav>
           <Link
             to="/report/new"
@@ -56,11 +58,24 @@ export default function Layout() {
       </main>
       <Link
         to="/report/new"
-        className="fixed right-4 bottom-4 z-[1000] inline-flex min-h-12 items-center rounded-full bg-brand-600 px-5 font-semibold text-white shadow-lg sm:hidden"
+        className="fixed right-4 bottom-4 z-[1100] inline-flex min-h-12 items-center rounded-full bg-brand-600 px-5 font-semibold text-white shadow-lg sm:hidden"
       >
         + Report a dog
       </Link>
     </div>
+  );
+}
+
+function ReviewsLink() {
+  const { data } = useRescueReviews();
+  const count = data?.count ?? 0;
+  return (
+    <NavLink to="/rescue-reviews" className={navClass}>
+      Rescues to check
+      {count > 0 && (
+        <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-xs font-bold text-stone-950">{count}</span>
+      )}
+    </NavLink>
   );
 }
 

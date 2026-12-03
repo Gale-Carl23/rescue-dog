@@ -7,10 +7,10 @@ import type { Urgency } from "../api/types";
 import { ReportCard, StatusBadge, UrgencyBadge, urgencyPin } from "../components/ui";
 import { DEFAULT_VIEW, TILE_ATTRIBUTION, TILE_URL, URGENCIES, conditionLabel } from "../lib/labels";
 
+// Rescued dogs leave the map once an admin has checked the rescuer's photo.
 const STATUS_FILTERS = [
   { key: "open", label: "Needs a rescuer", value: "open" },
-  { key: "active", label: "All active", value: "open,claimed,en_route" },
-  { key: "rescued", label: "Rescued", value: "rescued" },
+  { key: "active", label: "All active", value: "open,claimed,en_route,rescue_pending" },
 ];
 
 function bboxOf(map: LeafletMap) {
