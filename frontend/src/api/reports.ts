@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { withShrunkPhotos } from "../lib/shrinkPhotos";
 import { api } from "./client";
 import type { Paginated, ReportDetail, ReportListItem, ReportStatus } from "./types";
 
@@ -54,7 +55,7 @@ export function useReport(id: string | undefined) {
 export function useCreateReport() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (form: FormData) => (await api.post<ReportDetail>("/reports/", form)).data,
+    mutationFn: async (form: FormData) => (await api.post<ReportDetail>("/reports/", await withShrunkPhotos(form))).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["reports"] }),
   });
 }
@@ -82,13 +83,13 @@ export function useReportActions(id: string) {
       onSuccess: done,
     }),
     postUpdate: useMutation({
-      mutationFn: async (form: FormData) => (await api.post(`/reports/${id}/updates/`, form)).data,
+      mutationFn: async (form: FormData) => (await api.post(`/reports/${id}/updates/`, await withShrunkPhotos(form))).data,
       onSuccess: () => done(),
     }),
     /** Rescuer: the dog is safe. Needs a photo; an admin checks it before the report leaves the map. */
     reportRescue: useMutation({
       mutationFn: async (form: FormData) =>
-        (await api.post<ReportDetail>(`/reports/${id}/report-rescue/`, form)).data,
+        (await api.post<ReportDetail>(`/reports/${id}/report-rescue/`, await withShrunkPhotos(form))).data,
       onSuccess: done,
     }),
     confirmRescue: useMutation({

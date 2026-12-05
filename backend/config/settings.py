@@ -17,14 +17,27 @@ env = environ.Env(
     ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1"]),
     CORS_ALLOWED_ORIGINS=(list, []),
     CSRF_TRUSTED_ORIGINS=(list, []),
-    FRONTEND_URL=(str, "http://localhost:5173"),
 )
-environ.Env.read_env(BASE_DIR / ".env")
+# The local .env file (never committed). READ_DOT_ENV=0 ignores it, e.g. to test settings from a clean slate.
+if env.bool("READ_DOT_ENV", default=True):
+    environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
-FRONTEND_URL = env("FRONTEND_URL")
+
+# On Vercel the site and the API share one origin (vercel.json routes /api, the admin and /static
+# to Django). Vercel tells each deployment its own addresses, so they don't have to be typed in.
+ON_VERCEL = env.bool("VERCEL", default=False)
+VERCEL_HOSTS = [
+    h for h in (env(k, default="") for k in ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL")) if h
+]
+ALLOWED_HOSTS = [*ALLOWED_HOSTS, *(h for h in VERCEL_HOSTS if h not in ALLOWED_HOSTS)]
+
+FRONTEND_URL = env(
+    "FRONTEND_URL",
+    default=f"https://{VERCEL_HOSTS[0]}" if VERCEL_HOSTS else "http://localhost:5173",
+)
 # Use a non-default admin path in production, e.g. ADMIN_URL=manage-8f3k2/
 ADMIN_URL = env("ADMIN_URL", default="admin/")
 
@@ -88,6 +101,11 @@ if env("DATABASE_URL", default=""):
     DATABASES = {"default": env.db("DATABASE_URL")}
     DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
     DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+    # A transaction-mode pooler (Supabase/Supavisor on port 6543, PgBouncer) hands each transaction
+    # to any server connection, so connections can't be kept and server-side cursors can't be used.
+    if env.bool("DB_TRANSACTION_POOLER", default=str(DATABASES["default"].get("PORT")) == "6543"):
+        DATABASES["default"]["CONN_MAX_AGE"] = 0
+        DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
     if env.bool("DB_SSL_REQUIRE", default=not DEBUG):
         DATABASES["default"].setdefault("OPTIONS", {})["sslmode"] = "require"
 else:
@@ -122,23 +140,38 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+# Static files are served straight from the app folders (no collectstatic) in development and on
+# serverless hosts, where there is no build step for Django. Otherwise collectstatic is expected.
+STATIC_FROM_APPS = env.bool("STATIC_FROM_APPS", default=DEBUG or ON_VERCEL)
+
+# Uploaded photos: local disk, or a Vercel Blob store when one is connected (serverless disks don't last).
+from config.storage import blob_public_origin  # noqa: E402
+
+BLOB_ORIGIN = blob_public_origin()
 STORAGES = {
-    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "default": {
+        "BACKEND": "config.storage.VercelBlobStorage" if BLOB_ORIGIN else "django.core.files.storage.FileSystemStorage"
+    },
     "staticfiles": {
         "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
-        if DEBUG
+        if STATIC_FROM_APPS
         else "whitenoise.storage.CompressedManifestStaticFilesStorage"
     },
 }
-# In development WhiteNoise serves straight from the app folders (no collectstatic needed).
-WHITENOISE_USE_FINDERS = DEBUG
+WHITENOISE_USE_FINDERS = STATIC_FROM_APPS
 WHITENOISE_AUTOREFRESH = DEBUG
 
 # Number of reverse proxies (load balancer, Render/Railway router...) in front of Django.
 # Used to read the real client IP for rate limits and lockouts. 0 = trust REMOTE_ADDR only.
-TRUSTED_PROXY_COUNT = env.int("TRUSTED_PROXY_COUNT", default=0)
+# Vercel puts one proxy in front and writes the real client IP into X-Forwarded-For itself.
+TRUSTED_PROXY_COUNT = env.int("TRUSTED_PROXY_COUNT", default=1 if ON_VERCEL else 0)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Rate limits are counted in the cache. Serverless runs many short-lived copies of the app, so
+# there the counts live in the database (`manage.py createcachetable`) where every copy sees them.
+if env.bool("DB_CACHE", default=ON_VERCEL):
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "django_cache"}}
 
 # ---------------------------------------------------------------------------
 # Uploads
@@ -220,7 +253,7 @@ SPECTACULAR_SETTINGS = {
 # ---------------------------------------------------------------------------
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_CREDENTIALS = True
-CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
+CSRF_TRUSTED_ORIGINS = [*env("CSRF_TRUSTED_ORIGINS"), *(f"https://{h}" for h in VERCEL_HOSTS)]
 
 # ---------------------------------------------------------------------------
 # Email (console in development: emails are printed to the runserver terminal)
@@ -279,7 +312,7 @@ SECURE_CSP = {
     "default-src": [CSP.SELF],
     "script-src": [CSP.SELF],
     "style-src": [CSP.SELF],
-    "img-src": [CSP.SELF, "data:"],
+    "img-src": [CSP.SELF, "data:", *([BLOB_ORIGIN] if BLOB_ORIGIN else [])],
     "font-src": [CSP.SELF],
     "connect-src": [CSP.SELF],
     "object-src": [CSP.NONE],

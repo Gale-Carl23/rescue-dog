@@ -73,10 +73,12 @@ cd backend
 .\.venv\Scripts\python -m pytest
 ```
 
-There are 90 tests:
+There are 530 tests:
 - **Auth** (`accounts/tests.py`): cookie refresh and rotation, logout blacklisting, email verification, password reset, no role escalation.
 - **Reports** (`reports/tests.py`): photo checks and EXIF removal, location blurring, contact-detail privacy, claim conflicts and limits, the status workflow, rescue proof and admin checks, flag auto-hide.
 - **Security** (`tests/test_security.py`): security headers, login lockout, rate limits, every protected endpoint refusing anonymous calls, forged tokens, clients trying to set protected fields, injection-style query strings, oversized or fake uploads, unsafe production settings.
+- **Permission matrix** (`tests/test_permissions_matrix.py`): every endpoint called as anonymous, unverified, another reporter, the owner, another rescuer, the handling rescuer and an admin, with the exact status code each must get; who sees exact locations and contact details; and that the permission hints the web app uses to show buttons always match what the API allows.
+- **Deploy config** (`tests/test_deploy_config.py`): Vercel Blob photo storage, and how settings resolve on Vercel with the Supabase pooler.
 - **API contract** (`tests/test_api_contract.py`): the OpenAPI schema is valid, documents exactly the expected endpoints, has no PUT, and matches real responses.
 
 Other checks (CI runs all of them):
@@ -105,6 +107,36 @@ In the frontend, `npm run build` type-checks and builds, and `npm audit --omit=d
 | Web | `npm ci` · type-check and build · `npm audit` |
 
 Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens weekly pull requests for outdated or vulnerable dependencies.
+
+## Deployment (Vercel + Supabase)
+
+[`vercel.json`](vercel.json) deploys one Vercel project with two services on one origin:
+
+| Path | Goes to |
+|---|---|
+| `/api/...` (API, and the admin at the `ADMIN_URL` you choose, which must start with `api/`) | Django (`backend/`, `config.wsgi:application`) |
+| `/static/...` (admin and API-docs files) | Django, served by WhiteNoise |
+| everything else | the React app (`frontend/`), falling back to `index.html` for app routes |
+
+- **Database:** Supabase Postgres through the transaction pooler (port 6543). The app uses its own role, `rescuedog_app`, and its own schema, `rescuedog`, so its tables are not exposed through Supabase's Data API. On port 6543 the settings turn off persistent connections and server-side cursors.
+- **Photos:** a public Vercel Blob store (`config/storage.py`). Connecting the store to the project sets `BLOB_READ_WRITE_TOKEN`, which turns it on. The web app shrinks photos to 1600 px before upload because Vercel refuses request bodies over 4.5 MB.
+- **Hosts, CSRF origins, `FRONTEND_URL`, proxy count, rate-limit cache:** worked out from Vercel's own variables (`VERCEL`, `VERCEL_URL`, `VERCEL_PROJECT_PRODUCTION_URL`). Rate-limit counts live in a database cache table, so every serverless instance shares them.
+
+Project environment variables:
+
+| Variable | Value |
+|---|---|
+| `SECRET_KEY` | a long random string (sensitive) |
+| `DATABASE_URL` | `postgres://rescuedog_app.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:6543/postgres` (sensitive) |
+| `DEBUG` | `False` |
+| `ADMIN_URL` | e.g. `api/manage-<random>/` |
+| `MAIL_BACKEND`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD`, `MAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | your SMTP provider. Until they are set, emails only go to the function logs. |
+
+Run migrations whenever models change (session pooler, port 5432):
+
+```powershell
+$env:DATABASE_URL = "postgres://rescuedog_app.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres"; $env:DB_CACHE = "True"; .\.venv\Scripts\python manage.py migrate; .\.venv\Scripts\python manage.py createcachetable
+```
 
 ## How it works
 
@@ -167,4 +199,4 @@ frontend/src/
 | M3 Map + reporting UI | ✅ Done: map home with filters, report form, detail page, my reports |
 | M4 Rescuer flow | 🟡 Claim, status, and timeline done in the API and UI. **To do:** rescuer application page, profile page (home base and radius), "nearby" dashboard |
 | M5 Notifications + moderation | 🟡 Flagging and auto-hide done. **To do:** email alerts, in-app notifications, releasing stale claims after 24 hours |
-| M6 Hardening + deployment | 🟡 PostgreSQL support, CSP and security headers, login lockout, Argon2, CI (tests on PostgreSQL, schema and dependency checks), and Dependabot are done. **To do:** cloud photo storage (Cloudinary or S3), 2FA for admins, deployment |
+| M6 Hardening + deployment | 🟡 PostgreSQL support, CSP and security headers, login lockout, Argon2, CI, Dependabot, a full role-by-endpoint permission matrix, Vercel Blob photo storage, and deployment to Vercel + Supabase are done. **To do:** 2FA for admins |
