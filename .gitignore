@@ -26,3 +26,7 @@ frontend/dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Vercel CLI link and pulled env files
+.vercel
+.env.*.local
