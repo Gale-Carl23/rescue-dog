@@ -13,7 +13,7 @@ django-axes==9.1.0
 argon2-cffi==25.1.0
 
 # Database (PostgreSQL)
-psycopg[binary]==3.3.9
+psycopg[binary]==3.3.10
 
 # Production server
 gunicorn==27.0.1
