@@ -9,7 +9,7 @@ drf-spectacular-sidecar==2026.10.1
 pillow==13.0.0
 
 # Security
-django-axes==9.1.0
+django-axes==9.1.1
 argon2-cffi==25.1.0
 
 # Database (PostgreSQL)
